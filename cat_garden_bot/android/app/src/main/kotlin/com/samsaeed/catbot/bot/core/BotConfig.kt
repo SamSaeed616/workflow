@@ -1,6 +1,6 @@
 package com.samsaeed.catbot.bot.core
 
-enum class AnchorKind { BOARD_MARKER, ORDER_READY, GENERATOR, CLOSE_BUTTON, ERROR_SCREEN, NAV_ROOMS, NAV_BOARD, CAT }
+enum class AnchorKind { BOARD_MARKER, ORDER_READY, GENERATOR, CLOSE_BUTTON, ERROR_SCREEN, NAV_ROOMS, NAV_BOARD, CAT, LOCKED_BOX }
 
 /** A point the user marked on the game screen, with the image found there at that moment. */
 class Anchor(val kind: AnchorKind, val at: PointN, val features: Features) {

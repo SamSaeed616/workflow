@@ -134,6 +134,26 @@ class BotEngineTest {
         assertEquals(0, device.backs)
     }
 
+    @Test fun flatSavedMarkerNeverAllowsAScan() = runBlocking {
+        val e = engine(AnchorKind.GENERATOR)
+        device.markerVisible = false
+        e.config = e.config.copy(anchors = listOf(Anchor.capture(AnchorKind.BOARD_MARKER, MARKER, device.screen())))
+        e.debug = { error("invalid board was scanned") }
+        assertNull(e.step())
+        assertEquals(BotState.CLOSING_POPUP, e.fsm.state)
+    }
+
+    @Test fun calibratedBoxesAreOccupiedButNotMergeCandidates() = runBlocking {
+        val e = engine()
+        device.items = mapOf(0 to 0, 1 to 0)
+        val frame = device.screen()
+        val box = Anchor(AnchorKind.LOCKED_BOX, mapper.centerN(0), Features.of(frame, mapper.innerRect(0, frame.width, frame.height)))
+        e.config = e.config.copy(anchors = e.config.anchors + box)
+        assertNull(e.step())
+        assertTrue(device.drags.isEmpty())
+        assertEquals(0, registry.size)
+    }
+
     @Test fun missingMarkerNeverScansAndRecoveryHasAFirmCap() = runBlocking {
         val e = engine(AnchorKind.GENERATOR)
         e.config = e.config.copy(pauseOnAnomaly = false)

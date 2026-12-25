@@ -116,8 +116,11 @@ class OverlayController(private val service: BotAccessibilityService) {
     private fun pick(kind: AnchorKind) {
         if (picker != null) return
         val view = View(service).apply { setBackgroundColor(0x33FFEB3B) }
+        var pressed = false
         view.setOnTouchListener { _, e ->
-            if (e.action == MotionEvent.ACTION_UP) {
+            if (e.action == MotionEvent.ACTION_DOWN) pressed = true
+            if (e.action == MotionEvent.ACTION_CANCEL) pressed = false
+            if (e.action == MotionEvent.ACTION_UP && pressed) {
                 val (w, h) = Screen.size(service)
                 removePicker()
                 BotController.addAnchor(kind, PointN(e.rawX / w, e.rawY / h))

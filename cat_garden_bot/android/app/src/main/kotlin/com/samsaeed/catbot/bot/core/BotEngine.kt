@@ -119,7 +119,7 @@ class BotEngine(
             discardObservation()
             return null
         }
-        val boardVisible = !device.inKnownAd() && config.of(AnchorKind.BOARD_MARKER).any { it.matches(frame) }
+        val boardVisible = !device.inKnownAd() && config.of(AnchorKind.BOARD_MARKER).any { it.features.contrast >= MIN_MARKER_CONTRAST && it.matches(frame) }
         val close = config.of(AnchorKind.CLOSE_BUTTON).firstOrNull { it.matches(frame) }
         if (!boardVisible || close != null) {
             discardObservation()
@@ -166,13 +166,20 @@ class BotEngine(
         val occupied = features.indices.filterNot { mapper.isEmpty(frame, it, features[it], config.emptyContrast) }.toSet()
         verifyMerge(features, occupied)
         val empties = mapper.cellCount - (occupied + generators).size
-        val cells = features.indices.map {
-            if (it in occupied && it !in generators) registry.classify(features[it]) else null
+        val boxes = config.of(AnchorKind.LOCKED_BOX).map { it.features }
+        val cells = features.indices.map { index ->
+            if (index !in occupied || index in generators) null else {
+                val item = features[index]
+                if (boxes.any { Similarity.score(item, it) >= config.similarity }) null else registry.classify(item)
+            }
         }
         registry.save()
 
         emptiesBeforeSpawn?.let {
-            if (empties < it) { counters.spawns++; spawnFails = 0 } else spawnFails++
+            if (empties < it) {
+                counters.spawns++; spawnFails = 0
+                log("spawn", "confirmed: $it -> $empties empty cells")
+            } else spawnFails++
             emptiesBeforeSpawn = null
         }
 
@@ -211,7 +218,7 @@ class BotEngine(
             return Halt.BoardFull
         }
 
-        fsm.move(BotState.ENERGY_SLEEP, "nothing to do for now")
+        fsm.move(BotState.ENERGY_SLEEP, "$empties empty cells; no safe action")
         counters.sleeps++
         device.energySleep(config.sleepMinutes * 60_000L)
         spawnFails = 0
@@ -303,6 +310,7 @@ class BotEngine(
     }
 
     companion object {
+        const val MIN_MARKER_CONTRAST = 8.0
         const val GAME = "com.and.cgm.imi"
         private const val SPAWN_FAIL_LIMIT = 4
         private const val POPUP_LIMIT = 4

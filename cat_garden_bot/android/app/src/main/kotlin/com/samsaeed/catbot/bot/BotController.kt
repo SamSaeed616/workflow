@@ -11,6 +11,8 @@ import com.samsaeed.catbot.bot.core.BotEngine
 import com.samsaeed.catbot.bot.core.BotFsm
 import com.samsaeed.catbot.bot.core.BotState
 import com.samsaeed.catbot.bot.core.Clock
+import com.samsaeed.catbot.bot.core.Features
+import com.samsaeed.catbot.bot.core.GridMapper
 import com.samsaeed.catbot.bot.core.Halt
 import com.samsaeed.catbot.bot.core.Json
 import com.samsaeed.catbot.bot.core.PointN
@@ -128,9 +130,21 @@ object BotController {
             val frame = AndroidDevice(app).capture()
             if (frame == null) {
                 log.add("calibration", "no screen capture, point not saved")
+            } else if (AndroidDevice(app).foregroundPackage() != BotEngine.GAME) {
+                log.add("calibration", "game not in front, point not saved")
             } else {
+                val current = config
+                val anchor = if (kind == AnchorKind.LOCKED_BOX) {
+                    val mapper = GridMapper(current.calibration)
+                    val cell = mapper.cellAt(at) ?: return@launch
+                    Anchor(kind, mapper.centerN(cell), Features.of(frame, mapper.innerRect(cell, frame.width, frame.height)))
+                } else Anchor.capture(kind, at, frame)
+                if (kind == AnchorKind.BOARD_MARKER && anchor.features.contrast < BotEngine.MIN_MARKER_CONTRAST) {
+                    log.add("calibration", "board marker too flat, choose a distinct board-only icon")
+                    return@launch
+                }
                 synchronized(this@BotController) {
-                    store(config.copy(anchors = config.anchors + Anchor.capture(kind, at, frame)))
+                    store(config.copy(anchors = config.anchors + anchor))
                 }
                 log.add("calibration", "saved $kind at %.3f, %.3f".format(at.x, at.y))
             }
@@ -149,7 +163,7 @@ object BotController {
         if (MediaProjectionService.instance == null) return "Allow screen capture first"
         if (running && paused) { togglePause(); return null }
         if (running) return null
-        if (config.of(AnchorKind.BOARD_MARKER).isEmpty()) return "Calibrate at least one board marker first"
+        if (config.of(AnchorKind.BOARD_MARKER).none { it.features.contrast >= BotEngine.MIN_MARKER_CONTRAST }) return "Calibrate at least one board marker first"
 
         running = true
         paused = false
