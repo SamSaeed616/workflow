@@ -43,6 +43,15 @@ class SelfLearningRegistryTest {
         assertTrue(r.canMerge(id))
     }
 
+    @Test fun ambiguityInterruptsAConsecutiveFailureStreak() {
+        val r = SelfLearningRegistry()
+        val id = r.classify(TestScreens.features(0))!!
+        repeat(2) { r.recordMerge(id, MergeOutcome.FAILED) }
+        r.recordMerge(id, MergeOutcome.AMBIGUOUS)
+        repeat(2) { r.recordMerge(id, MergeOutcome.FAILED) }
+        assertTrue(r.canMerge(id))
+    }
+
     @Test fun knowledgeSurvivesRestartAndReset() {
         val file = File(tmp.root, "memory.json")
         val first = SelfLearningRegistry(file)
@@ -52,7 +61,7 @@ class SelfLearningRegistryTest {
 
         val second = SelfLearningRegistry(file)
         assertEquals(id, second.classify(TestScreens.features(1)))
-        assertFalse(second.canMerge(id))
+        assertTrue(second.canMerge(id))
         second.reset()
         assertEquals(0, SelfLearningRegistry(file).size)
     }

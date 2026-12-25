@@ -12,6 +12,7 @@ import android.media.ImageReader
 import android.media.projection.MediaProjection
 import android.media.projection.MediaProjectionManager
 import android.os.Handler
+import android.os.SystemClock
 import android.os.IBinder
 import android.os.Looper
 import com.samsaeed.catbot.bot.core.Frame
@@ -30,6 +31,7 @@ class MediaProjectionService : Service() {
     private var reader: ImageReader? = null
     private var last: Frame? = null
     private var held: Image? = null
+    private var lastImageAt = 0L
     private val main = Handler(Looper.getMainLooper())
     private var sleeping = false
 
@@ -95,17 +97,19 @@ class MediaProjectionService : Service() {
         if (source !== reader) return
         held?.close()
         held = null
-        held = source.acquireNextImage()
+        held = source.acquireLatestImage()
+        if (held != null) lastImageAt = SystemClock.elapsedRealtime()
     }
 
     private fun dropHeld() { held?.close(); held = null }
 
-    /** Newest frame, or the previous one if the screen has not changed since. */
+    /** Use recent compositor frames only; never scan an indefinitely cached board. */
     @Synchronized
     fun capture(): Frame? {
         if (sleeping || projection == null) return null
         val (w, h) = size()
         if (reader?.width != w || reader?.height != h) createSurface()
+        if (SystemClock.elapsedRealtime() - lastImageAt > 2500) { dropHeld(); return null }
         val image = held ?: return last
         held = null
         image.use { last = toFrame(it) }

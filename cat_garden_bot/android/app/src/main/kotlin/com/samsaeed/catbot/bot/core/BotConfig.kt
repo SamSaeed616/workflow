@@ -30,10 +30,10 @@ class Anchor(val kind: AnchorKind, val at: PointN, val features: Features) {
 data class BotConfig(
     val calibration: Calibration = Calibration(),
     val anchors: List<Anchor> = emptyList(),
-    val dragMs: Long = 280,
+    val dragMs: Long = 320,
     val similarity: Double = 0.90,
     val emptyContrast: Double = 12.0,
-    val spawnThreshold: Int = 0,
+    val spawnThreshold: Int = 3,
     val sleepMinutes: Int = 90,
     val catIntervalMinutes: Int = 30,
     val allowPopupClose: Boolean = true,
@@ -41,6 +41,7 @@ data class BotConfig(
     val volumeKill: Boolean = false,
     val debugOverlay: Boolean = false,
     val wakeNotification: Boolean = true,
+    val allowCornerClose: Boolean = false,
 ) {
     fun of(kind: AnchorKind) = anchors.filter { it.kind == kind }
 
@@ -52,7 +53,7 @@ data class BotConfig(
         "spawnThreshold" to spawnThreshold, "sleepMinutes" to sleepMinutes,
         "catIntervalMinutes" to catIntervalMinutes, "allowPopupClose" to allowPopupClose,
         "pauseOnAnomaly" to pauseOnAnomaly, "volumeKill" to volumeKill,
-        "debugOverlay" to debugOverlay, "wakeNotification" to wakeNotification,
+        "allowCornerClose" to allowCornerClose, "debugOverlay" to debugOverlay, "wakeNotification" to wakeNotification,
         "anchors" to if (includeAnchorImages) anchors.map { it.toMap() }
         else anchors.map { mapOf("kind" to it.kind.name, "x" to it.at.x, "y" to it.at.y) },
     )
@@ -66,16 +67,17 @@ data class BotConfig(
                 m.num("left", c.left.toDouble()).toFloat(), m.num("top", c.top.toDouble()).toFloat(),
                 m.num("right", c.right.toDouble()).toFloat(), m.num("bottom", c.bottom.toDouble()).toFloat(),
             ),
-            dragMs = m.num("dragMs", dragMs.toDouble()).toLong().coerceIn(220, 360),
+            dragMs = m.num("dragMs", dragMs.toDouble()).toLong().coerceIn(260, 380),
             similarity = m.num("similarity", similarity).coerceIn(0.5, 0.999),
             emptyContrast = m.num("emptyContrast", emptyContrast).coerceIn(1.0, 80.0),
-            spawnThreshold = m.int("spawnThreshold", spawnThreshold).coerceIn(0, 399),
+            spawnThreshold = m.int("spawnThreshold", spawnThreshold).coerceIn(2, 399),
             sleepMinutes = m.int("sleepMinutes", sleepMinutes).coerceIn(5, 480),
             catIntervalMinutes = m.int("catIntervalMinutes", catIntervalMinutes).coerceIn(5, 480),
             allowPopupClose = m.bool("allowPopupClose", allowPopupClose),
             pauseOnAnomaly = m.bool("pauseOnAnomaly", pauseOnAnomaly),
             volumeKill = m.bool("volumeKill", volumeKill),
             debugOverlay = m.bool("debugOverlay", debugOverlay),
+            allowCornerClose = m.bool("allowCornerClose", allowCornerClose),
             wakeNotification = m.bool("wakeNotification", wakeNotification),
         )
     }

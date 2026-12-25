@@ -14,6 +14,7 @@ class SafetyScreen extends StatefulWidget {
 class _SafetyScreenState extends State<SafetyScreen> {
   static const toggles = {
     'allowPopupClose': 'Allow safe popup/ad close',
+    'allowCornerClose': 'Allow labeled close/skip in ad corners',
     'pauseOnAnomaly': 'Pause on anomaly',
     'volumeKill': 'Volume-down stops the bot',
   };

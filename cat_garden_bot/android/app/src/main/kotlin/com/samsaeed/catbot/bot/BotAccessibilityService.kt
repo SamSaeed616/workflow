@@ -52,7 +52,10 @@ class BotAccessibilityService : AccessibilityService() {
         if (pkg == packageName) return
         lastPackage = pkg
         val cls = e.className?.toString() ?: return
-        if (pkg == BotEngine.GAME && cls.endsWith("Activity")) adShowing = AD_CLASSES.any { cls.startsWith(it) }
+        if (pkg != BotEngine.GAME) adShowing = false
+        else if (cls.endsWith("Activity") || AD_CLASSES.any { cls.startsWith(it) }) {
+            adShowing = AD_CLASSES.any { cls.startsWith(it) }
+        }
     }
 
     override fun onInterrupt() {}
@@ -73,7 +76,7 @@ class BotAccessibilityService : AccessibilityService() {
 
     fun foreground(): String? = rootInActiveWindow?.packageName?.toString() ?: lastPackage
 
-    fun inKnownAd(): Boolean = adShowing
+    fun inKnownAd(): Boolean = adShowing || nodes().any { it.className?.toString() == "android.webkit.WebView" && it.isVisibleToUser }
 
     private fun nodes(): Sequence<AccessibilityNodeInfo> = sequence {
         val queue = ArrayDeque<AccessibilityNodeInfo>()
@@ -97,7 +100,9 @@ class BotAccessibilityService : AccessibilityService() {
             if (label !in CLOSE_LABELS || !node.isVisibleToUser) continue
             val r = Rect().also { node.getBoundsInScreen(it) }
             if (r.isEmpty || r.width() > w / 3) continue
-            return PointN(r.exactCenterX() / w, r.exactCenterY() / h)
+            val x = r.exactCenterX() / w
+            val y = r.exactCenterY() / h
+            if (y in 0.0f..0.20f && (x in 0.0f..0.24f || x in 0.76f..1.0f)) return PointN(x, y)
         }
         return null
     }
@@ -107,9 +112,10 @@ class BotAccessibilityService : AccessibilityService() {
         return GestureMath.jitter(at.x * w) to GestureMath.jitter(at.y * h)
     }
 
-    suspend fun tap(at: PointN): Boolean {
-        val (x, y) = pixels(at)
-        return dispatch(Path().apply { moveTo(x, y) }, GestureMath.tapDurationMs(), listOf(x to y))
+    suspend fun tap(at: PointN, recovery: Boolean): Boolean {
+        val (w, h) = Screen.size(this)
+        val (x, y) = if (recovery) at.x * w to at.y * h else pixels(at)
+        return dispatch(Path().apply { moveTo(x, y) }, GestureMath.tapDurationMs(), listOf(x to y), recovery)
     }
 
     suspend fun drag(from: PointN, to: PointN, durationMs: Long): Boolean {
@@ -141,7 +147,7 @@ class BotAccessibilityService : AccessibilityService() {
     }
 
     /** Overlays are hidden first; every check then runs on the main thread immediately before the touch. */
-    private suspend fun dispatch(path: Path, durationMs: Long, points: List<Pair<Float, Float>>): Boolean {
+    private suspend fun dispatch(path: Path, durationMs: Long, points: List<Pair<Float, Float>>, recovery: Boolean = false): Boolean {
         withContext(Dispatchers.Main) { overlay?.setHidden(true) }
         try {
             delay(80) // let the "not touchable" flag take effect
@@ -149,7 +155,7 @@ class BotAccessibilityService : AccessibilityService() {
                 main.post {
                     fun done(ok: Boolean) { if (cont.isActive) cont.resume(ok) }
                     if (!cont.isActive || !BotController.gesturesAllowed || foreground() != BotEngine.GAME ||
-                        !gameOwns(points)
+                        (!recovery && inKnownAd()) || !gameOwns(points)
                     ) {
                         done(false)
                         return@post

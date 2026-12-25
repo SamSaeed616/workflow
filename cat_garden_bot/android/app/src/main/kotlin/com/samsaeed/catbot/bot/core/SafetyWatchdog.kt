@@ -5,7 +5,7 @@ import kotlin.random.Random
 
 fun interface Clock { fun now(): Long }
 
-enum class Anomaly { ERROR_TEXT, ERROR_SCREEN, STUCK_SCREEN, FOREGROUND_LOST, OFF_BOARD, CAPTURE_FAILED, ENGINE_ERROR }
+enum class Anomaly { ERROR_TEXT, ERROR_SCREEN, STUCK_SCREEN, FOREGROUND_LOST, OFF_BOARD, POPUP_LIMIT, CAPTURE_FAILED, ENGINE_ERROR }
 
 enum class StuckVerdict { OK, TRY_DISMISS, STUCK }
 
@@ -43,6 +43,18 @@ class SafetyWatchdog(
     private var unchanged = 0
     private var awaySince: Long? = null
     private var offBoardSince: Long? = null
+    var popupAttempts = 0
+        private set
+    private var nextPopupAt: Long? = null
+
+    fun popupReady(): Boolean {
+        val now = clock.now()
+        return now >= (nextPopupAt ?: (now + 1800).also { nextPopupAt = it })
+    }
+
+    fun recordPopupAttempt() { popupAttempts++; nextPopupAt = clock.now() + 3000 }
+    fun resetPopup() { popupAttempts = 0; nextPopupAt = null }
+    fun resetActionHistory() { last = null; unchanged = 0 }
 
     /** Call once for each frame that follows a gesture. */
     fun afterAction(print: ScreenPrint): StuckVerdict {
@@ -78,7 +90,7 @@ class SafetyWatchdog(
     }
 
     fun reset() {
-        last = null; unchanged = 0; awaySince = null; offBoardSince = null
+        resetActionHistory(); resetPopup(); awaySince = null; offBoardSince = null
     }
 
     companion object {
@@ -106,7 +118,7 @@ class RateLimiter(
     fun record() {
         val now = clock.now()
         stamps.addLast(now)
-        nextAllowed = now + random.nextLong(400, 1101)
+        nextAllowed = now + random.nextLong(900, 2201)
     }
 }
 

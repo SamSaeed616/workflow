@@ -32,15 +32,17 @@ class AndroidDevice(private val context: Context) : Device {
         }
     }
 
-    override suspend fun tap(at: PointN) = service?.tap(at) == true
+    override suspend fun tap(at: PointN, recovery: Boolean) = service?.tap(at, recovery) == true
 
     override suspend fun drag(from: PointN, to: PointN, durationMs: Long) =
         service?.drag(from, to, durationMs) == true
 
-    override fun back() {
-        if (BotController.gesturesAllowed && foregroundPackage() == BotEngine.GAME) {
-            service?.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK)
+    override suspend fun back() = withContext(Dispatchers.Main) {
+        val s = service
+        if (BotController.gesturesAllowed && s?.rootInActiveWindow?.packageName?.toString() == BotEngine.GAME) {
+            s.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK)
         }
+        Unit
     }
 
     override suspend fun pause(ms: Long) = delay(ms)

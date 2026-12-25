@@ -60,7 +60,7 @@ class SafetyWatchdogTest {
             if (wait == 0L) {
                 limiter.record(); sent++
                 val pause = limiter.waitMs()
-                assertTrue(pause >= 400)
+                assertTrue(pause >= 900)
             } else clock.time += wait
         }
         assertTrue("sent $sent", sent in 80..120)

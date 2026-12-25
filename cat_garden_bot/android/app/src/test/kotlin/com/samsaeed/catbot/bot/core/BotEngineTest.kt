@@ -16,6 +16,8 @@ class BotEngineTest {
     private inner class FakeDevice : Device {
         var pkg = BotEngine.GAME
         var texts = emptyList<String>()
+        var markerVisible = true
+        var ad = false
         var items = mapOf<Int, Int>()
         var mergeWorks = true
         val drags = mutableListOf<Pair<PointN, PointN>>()
@@ -23,11 +25,11 @@ class BotEngineTest {
         var slept = 0L
 
         override fun foregroundPackage() = pkg
-        override fun inKnownAd() = false
+        override fun inKnownAd() = ad
         override fun screenTexts() = texts
         override fun closeControl(): PointN? = null
         override suspend fun capture() = screen()
-        override suspend fun tap(at: PointN) = true.also { taps.add(at) }
+        override suspend fun tap(at: PointN, recovery: Boolean) = true.also { taps.add(at) }
         override suspend fun drag(from: PointN, to: PointN, durationMs: Long): Boolean {
             drags.add(from to to)
             if (mergeWorks) {
@@ -38,13 +40,13 @@ class BotEngineTest {
             return true
         }
         var backs = 0
-        override fun back() { backs++ }
+        override suspend fun back() { backs++ }
         override suspend fun pause(ms: Long) { clock.time += ms }
         override suspend fun energySleep(ms: Long) { slept += ms; clock.time += ms }
 
         fun screen(): Frame {
             val f = TestScreens.board(mapper, items)
-            TestScreens.fill(f, Anchor.rect(MARKER, f.width, f.height), TestScreens.item(2))
+            if (markerVisible) TestScreens.fill(f, Anchor.rect(MARKER, f.width, f.height), TestScreens.item(2))
             return f
         }
     }
@@ -130,6 +132,28 @@ class BotEngineTest {
         while (halt == null && steps++ < 15) halt = e.step()
         assertEquals(Anomaly.STUCK_SCREEN, (halt as Halt.Anomalous).anomaly)
         assertEquals(0, device.backs)
+    }
+
+    @Test fun missingMarkerNeverScansAndRecoveryHasAFirmCap() = runBlocking {
+        val e = engine(AnchorKind.GENERATOR)
+        e.config = e.config.copy(pauseOnAnomaly = false)
+        device.markerVisible = false
+        var scans = 0
+        e.debug = { scans++ }
+        var halt: Halt? = null
+        repeat(30) { if (halt == null) halt = e.step() }
+        assertEquals(Anomaly.POPUP_LIMIT, (halt as Halt.Anomalous).anomaly)
+        assertEquals(4, device.backs)
+        assertEquals(0, scans)
+        assertTrue(device.drags.isEmpty() && device.taps.isEmpty())
+    }
+
+    @Test fun knownAdWithAMatchingMarkerDoesNotSpawn() = runBlocking {
+        val e = engine(AnchorKind.GENERATOR)
+        device.ad = true
+        assertNull(e.step())
+        assertEquals(BotState.CLOSING_POPUP, e.fsm.state)
+        assertTrue(device.taps.isEmpty())
     }
 
     @Test fun stoppedEngineStaysStopped() = runBlocking {

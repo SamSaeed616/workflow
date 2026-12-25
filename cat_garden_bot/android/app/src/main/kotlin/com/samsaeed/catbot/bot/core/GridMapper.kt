@@ -48,6 +48,22 @@ class GridMapper(val cal: Calibration, private val innerFraction: Float = 0.7f) 
         return RectPx((c.x - w / 2f).roundToInt(), (c.y - h / 2f).roundToInt(), w, h)
     }
 
+    /** Flat is necessary, not sufficient: compare the centre with the cell's own tile corners. */
+    fun isEmpty(frame: Frame, index: Int, feature: Features, limit: Double): Boolean {
+        if (feature.contrast >= limit) return false
+        val center = centerN(index)
+        val dx = cellW() * 0.42f
+        val dy = cellH() * 0.42f
+        return listOf(-dx, dx).all { x ->
+            listOf(-dy, dy).all { y ->
+                val rgb = frame.pixel(((center.x + x) * frame.width).toInt(), ((center.y + y) * frame.height).toInt())
+                kotlin.math.abs((rgb shr 16 and 255) - feature.r) <= limit &&
+                    kotlin.math.abs((rgb shr 8 and 255) - feature.g) <= limit &&
+                    kotlin.math.abs((rgb and 255) - feature.b) <= limit
+            }
+        }
+    }
+
     /** Cell containing a normalised point, or null when the point is off the board. */
     fun cellAt(p: PointN): Int? {
         if (p.x < cal.left || p.x >= cal.right || p.y < cal.top || p.y >= cal.bottom) return null

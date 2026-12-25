@@ -51,22 +51,28 @@ class SelfLearningRegistry(
 
     @Synchronized fun canMerge(id: Int) = items[id]?.unmergeable == false
 
-    /** Returns true if this outcome newly blacklisted the item. */
+    @Synchronized
+    fun clearFailures() { items.values.forEach { it.failStreak = 0 } }
+
+    @Synchronized
+    fun clearTemporaryBlocks() { items.values.forEach { it.failStreak = 0; it.unmergeable = false } }
+
+    /** Returns true if this outcome newly blocked the item for this play session. */
     @Synchronized
     fun recordMerge(id: Int, outcome: MergeOutcome): Boolean {
         val item = items[id] ?: return false
         var blacklisted = false
         when (outcome) {
-            MergeOutcome.SUCCESS -> { item.validMerges++; item.failStreak = 0; dirty = true }
+            MergeOutcome.SUCCESS -> { item.validMerges++; clearFailures(); dirty = true }
             MergeOutcome.FAILED -> {
+                items.values.forEach { if (it.id != id) it.failStreak = 0 }
                 item.failStreak++
                 if (item.failStreak >= FAIL_LIMIT && !item.unmergeable) {
                     item.unmergeable = true
                     blacklisted = true
                 }
-                dirty = true
             }
-            MergeOutcome.AMBIGUOUS -> {}
+            MergeOutcome.AMBIGUOUS -> clearFailures()
         }
         return blacklisted
     }
@@ -87,10 +93,10 @@ class SelfLearningRegistry(
     fun save() {
         val f = file ?: return
         if (!dirty) return
-        val data = mapOf("version" to 1, "nextId" to nextId, "items" to items.values.map {
+        val data = mapOf("version" to 2, "nextId" to nextId, "items" to items.values.map {
             mapOf(
                 "id" to it.id, "obs" to it.observations, "merges" to it.validMerges,
-                "fails" to it.failStreak, "blocked" to it.unmergeable, "f" to it.features.toMap(),
+                "f" to it.features.toMap(),
             )
         })
         f.parentFile?.mkdirs()
@@ -110,7 +116,7 @@ class SelfLearningRegistry(
                 val id = m.int("id", 0)
                 if (id <= 0) continue
                 items[id] = ItemProfile(
-                    id, features, m.int("obs", 1), m.int("merges", 0), m.int("fails", 0), m.bool("blocked", false),
+                    id, features, m.int("obs", 1), m.int("merges", 0),
                 )
             }
             nextId = maxOf(root.int("nextId", 1), (items.keys.maxOrNull() ?: 0) + 1)
