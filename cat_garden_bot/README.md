@@ -84,7 +84,7 @@ and reset. Empty cells treated as items means raise the contrast limit.
 ## Development
 
 ```sh
-flutter pub get && flutter analyze && flutter test
+flutter pub get && flutter analyze --no-fatal-infos && flutter test
 flutter build apk --debug
 cd android && ./gradlew :app:testDebugUnitTest
 ```

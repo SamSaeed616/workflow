@@ -26,8 +26,10 @@ jobs:
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
+          flutter-version: "3.50.4"
       - run: flutter pub get
-      - run: flutter analyze
+      # Info notices (material.dart is deprecated in favour of material_ui) do not fail the build.
+      - run: flutter analyze --no-fatal-infos
       - run: flutter test
       # The first build also generates the Gradle wrapper used by the next step.
       - run: flutter build apk --debug
