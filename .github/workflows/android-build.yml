@@ -1,0 +1,40 @@
+name: Cat Garden Bot CI
+
+on:
+  push:
+    branches: ["main", "feature/**"]
+    paths: ["cat_garden_bot/**", ".github/workflows/android-build.yml"]
+  pull_request:
+    paths: ["cat_garden_bot/**", ".github/workflows/android-build.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: cat_garden_bot
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+      - run: flutter pub get
+      - run: flutter analyze
+      - run: flutter test
+      # The first build also generates the Gradle wrapper used by the next step.
+      - run: flutter build apk --debug
+      - run: ./gradlew :app:testDebugUnitTest
+        working-directory: cat_garden_bot/android
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cat-garden-bot-debug-apk
+          path: cat_garden_bot/build/app/outputs/flutter-apk/app-debug.apk
+          if-no-files-found: error
