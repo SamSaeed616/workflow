@@ -158,7 +158,11 @@ object BotController {
         val previous = job
         job = scope.launch {
             previous?.join()
-            engine.start()
+            // stop() holds the same lock, so a cancelled run can never restart the engine.
+            synchronized(this@BotController) {
+                if (!isActive) return@launch
+                engine.start()
+            }
             try {
                 while (isActive) {
                     if (paused) { delay(500); continue }
@@ -199,6 +203,7 @@ object BotController {
 
     fun togglePause() {
         if (!running) return
+        if (paused) engine.requestReset()
         paused = !paused
         log.add("control", if (paused) "paused" else "resumed")
         publish()
@@ -223,7 +228,9 @@ object BotController {
         job?.cancel()
         engine.stop(reason)
         if (wasActive) log.add("control", "stopped: $reason")
-        main.post { BotAccessibilityService.instance?.overlay?.removeAll() }
+        val remove = Runnable { BotAccessibilityService.instance?.overlay?.removeAll() }
+        // Removing inline keeps a panel shown right afterwards (calibration) from being deleted.
+        if (Looper.myLooper() == Looper.getMainLooper()) remove.run() else main.post(remove)
         publish()
     }
 

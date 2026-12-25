@@ -4,6 +4,7 @@ import android.Manifest
 import android.content.ComponentName
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.media.projection.MediaProjectionConfig
 import android.media.projection.MediaProjectionManager
 import android.net.Uri
 import android.os.Build
@@ -57,7 +58,13 @@ class MainActivity : FlutterActivity() {
             "requestCapture" -> {
                 val manager = getSystemService(MediaProjectionManager::class.java)
                 @Suppress("DEPRECATION")
-                startActivityForResult(manager.createScreenCaptureIntent(), REQUEST_CAPTURE)
+                val consent = if (Build.VERSION.SDK_INT >= 34) {
+                    // Single-app capture would not share the screen's coordinate space.
+                    manager.createScreenCaptureIntent(MediaProjectionConfig.createConfigForDefaultDisplay())
+                } else {
+                    manager.createScreenCaptureIntent()
+                }
+                startActivityForResult(consent, REQUEST_CAPTURE)
                 result.success(null)
             }
             "start" -> outcome(BotController.start())

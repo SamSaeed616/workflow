@@ -26,6 +26,10 @@ class BotFsm(private val onChange: (BotState, BotState, String) -> Unit = { _, _
         else -> to == BotState.SCANNING // every action is followed by a fresh scan
     }
 
+    /** Starts the next scan, atomically refusing if the bot has been stopped meanwhile. */
+    @Synchronized
+    fun rescan(): Boolean = state != BotState.IDLE && move(BotState.SCANNING)
+
     @Synchronized
     fun move(to: BotState, reason: String = ""): Boolean {
         val from = state

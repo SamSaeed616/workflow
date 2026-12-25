@@ -9,10 +9,14 @@ import android.os.Looper
 import android.view.KeyEvent
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
+import android.view.accessibility.AccessibilityWindowInfo
 import com.samsaeed.catbot.bot.core.BotEngine
 import com.samsaeed.catbot.bot.core.GestureMath
 import com.samsaeed.catbot.bot.core.PointN
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
 import kotlin.coroutines.resume
 import kotlin.random.Random
 
@@ -105,7 +109,7 @@ class BotAccessibilityService : AccessibilityService() {
 
     suspend fun tap(at: PointN): Boolean {
         val (x, y) = pixels(at)
-        return dispatch(Path().apply { moveTo(x, y) }, GestureMath.tapDurationMs())
+        return dispatch(Path().apply { moveTo(x, y) }, GestureMath.tapDurationMs(), listOf(x to y))
     }
 
     suspend fun drag(from: PointN, to: PointN, durationMs: Long): Boolean {
@@ -120,30 +124,48 @@ class BotAccessibilityService : AccessibilityService() {
                 x1, y1,
             )
         }
-        return dispatch(path, durationMs)
+        return dispatch(path, durationMs, listOf(x0 to y0, (x0 + x1) / 2 to (y0 + y1) / 2, x1 to y1))
     }
 
-    /** The foreground and kill-switch checks run on the main thread immediately before the touch. */
-    private suspend fun dispatch(path: Path, durationMs: Long): Boolean =
-        suspendCancellableCoroutine { cont ->
-            main.post {
-                if (!cont.isActive || !BotController.gesturesAllowed || foreground() != BotEngine.GAME) {
-                    if (cont.isActive) cont.resume(false)
-                    return@post
-                }
-                overlay?.setHidden(true)
-                val gesture = GestureDescription.Builder()
-                    .addStroke(GestureDescription.StrokeDescription(path, 0, durationMs))
-                    .build()
-                fun done(ok: Boolean) {
-                    overlay?.setHidden(false)
-                    if (cont.isActive) cont.resume(ok)
-                }
-                val accepted = dispatchGesture(gesture, object : GestureResultCallback() {
-                    override fun onCompleted(g: GestureDescription?) = done(true)
-                    override fun onCancelled(g: GestureDescription?) = done(false)
-                }, main)
-                if (!accepted) done(false)
-            }
+    /** True if the topmost window under every point belongs to the game (not a notification, dialog or split app). */
+    private fun gameOwns(points: List<Pair<Float, Float>>): Boolean {
+        val stack = windows
+            .filter { it.type != AccessibilityWindowInfo.TYPE_ACCESSIBILITY_OVERLAY }
+            .sortedByDescending { it.layer }
+        if (stack.isEmpty()) return false
+        val bounds = Rect()
+        return points.all { (x, y) ->
+            val top = stack.firstOrNull { it.getBoundsInScreen(bounds); bounds.contains(x.toInt(), y.toInt()) }
+            top?.root?.packageName?.toString() == BotEngine.GAME
         }
+    }
+
+    /** Overlays are hidden first; every check then runs on the main thread immediately before the touch. */
+    private suspend fun dispatch(path: Path, durationMs: Long, points: List<Pair<Float, Float>>): Boolean {
+        withContext(Dispatchers.Main) { overlay?.setHidden(true) }
+        try {
+            delay(80) // let the "not touchable" flag take effect
+            return suspendCancellableCoroutine { cont ->
+                main.post {
+                    fun done(ok: Boolean) { if (cont.isActive) cont.resume(ok) }
+                    if (!cont.isActive || !BotController.gesturesAllowed || foreground() != BotEngine.GAME ||
+                        !gameOwns(points)
+                    ) {
+                        done(false)
+                        return@post
+                    }
+                    val gesture = GestureDescription.Builder()
+                        .addStroke(GestureDescription.StrokeDescription(path, 0, durationMs))
+                        .build()
+                    val accepted = dispatchGesture(gesture, object : GestureResultCallback() {
+                        override fun onCompleted(g: GestureDescription?) = done(true)
+                        override fun onCancelled(g: GestureDescription?) = done(false)
+                    }, main)
+                    if (!accepted) done(false)
+                }
+            }
+        } finally {
+            main.post { overlay?.setHidden(false) }
+        }
+    }
 }

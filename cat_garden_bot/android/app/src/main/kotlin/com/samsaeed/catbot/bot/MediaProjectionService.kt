@@ -4,10 +4,10 @@ import android.app.Activity
 import android.app.Service
 import android.content.Intent
 import android.content.pm.ServiceInfo
-import android.graphics.Bitmap
 import android.graphics.PixelFormat
 import android.hardware.display.DisplayManager
 import android.hardware.display.VirtualDisplay
+import android.media.Image
 import android.media.ImageReader
 import android.media.projection.MediaProjection
 import android.media.projection.MediaProjectionManager
@@ -29,6 +29,8 @@ class MediaProjectionService : Service() {
     private var display: VirtualDisplay? = null
     private var reader: ImageReader? = null
     private var last: Frame? = null
+    private var held: Image? = null
+    private val main = Handler(Looper.getMainLooper())
     private var sleeping = false
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -68,8 +70,10 @@ class MediaProjectionService : Service() {
 
     private fun createSurface() {
         val (w, h) = size()
-        val r = ImageReader.newInstance(w, h, PixelFormat.RGBA_8888, 2)
+        val r = ImageReader.newInstance(w, h, PixelFormat.RGBA_8888, 3)
         val dpi = resources.displayMetrics.densityDpi / 2
+        // Keep only the newest image, so a capture never returns a frame queued long ago.
+        r.setOnImageAvailableListener({ source -> keepNewest(source) }, main)
         val d = display
         if (d == null) {
             // Only one virtual display may be created per projection token.
@@ -80,10 +84,21 @@ class MediaProjectionService : Service() {
             d.resize(w, h, dpi)
             d.surface = r.surface
         }
+        dropHeld()
         reader?.close()
         reader = r
         last = null
     }
+
+    @Synchronized
+    private fun keepNewest(source: ImageReader) {
+        if (source !== reader) return
+        held?.close()
+        held = null
+        held = source.acquireNextImage()
+    }
+
+    private fun dropHeld() { held?.close(); held = null }
 
     /** Newest frame, or the previous one if the screen has not changed since. */
     @Synchronized
@@ -91,33 +106,41 @@ class MediaProjectionService : Service() {
         if (sleeping || projection == null) return null
         val (w, h) = size()
         if (reader?.width != w || reader?.height != h) createSurface()
-        val image = reader?.acquireLatestImage() ?: return last
-        image.use {
-            val plane = it.planes[0]
-            val rowPixels = plane.rowStride / plane.pixelStride
-            val bitmap = Bitmap.createBitmap(rowPixels, it.height, Bitmap.Config.ARGB_8888)
-            try {
-                bitmap.copyPixelsFromBuffer(plane.buffer)
-                val pixels = IntArray(it.width * it.height)
-                bitmap.getPixels(pixels, 0, it.width, 0, 0, it.width, it.height)
-                last = Frame(it.width, it.height, pixels)
-            } finally {
-                bitmap.recycle()
+        val image = held ?: return last
+        held = null
+        image.use { last = toFrame(it) }
+        return last
+    }
+
+    /** Copies row by row: the final row of a padded buffer may be shorter than the stride. */
+    private fun toFrame(image: Image): Frame {
+        val plane = image.planes[0]
+        val buffer = plane.buffer
+        val row = ByteArray(image.width * 4)
+        val pixels = IntArray(image.width * image.height)
+        for (y in 0 until image.height) {
+            buffer.position(y * plane.rowStride)
+            buffer.get(row)
+            for (x in 0 until image.width) {
+                val i = x * 4
+                pixels[y * image.width + x] = (0xFF shl 24) or ((row[i].toInt() and 255) shl 16) or
+                    ((row[i + 1].toInt() and 255) shl 8) or (row[i + 2].toInt() and 255)
             }
         }
-        return last
+        return Frame(image.width, image.height, pixels)
     }
 
     @Synchronized
     fun setSleeping(value: Boolean) {
         if (sleeping == value) return
         sleeping = value
-        if (value) { display?.surface = null; last = null } else createSurface()
+        if (value) { display?.surface = null; dropHeld(); last = null } else createSurface()
     }
 
     @Synchronized
     private fun release() {
         display?.release(); display = null
+        dropHeld()
         reader?.close(); reader = null
         val p = projection
         projection = null

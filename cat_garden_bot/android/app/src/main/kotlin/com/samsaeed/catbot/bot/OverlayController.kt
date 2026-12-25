@@ -69,9 +69,19 @@ class OverlayController(private val service: BotAccessibilityService) {
             box.addView(button("Pause / Resume") { BotController.togglePause() })
             box.addView(button("STOP") { BotController.stop("overlay button") })
         }
-        // Left edge, vertically centred: clear of the order bar at the top.
-        wm.addView(box, params(-2, -2, true).apply { gravity = Gravity.CENTER_VERTICAL or Gravity.LEFT })
+        if (calibrating) box.addView(button("Move panel") { movePanel() })
+        // Bottom left while running (below the board); centred while calibrating, where it can be moved.
+        val vertical = if (calibrating) Gravity.CENTER_VERTICAL else Gravity.BOTTOM
+        wm.addView(box, params(-2, -2, true).apply { gravity = vertical or Gravity.LEFT })
         panel = box
+    }
+
+    private fun movePanel() {
+        val box = panel ?: return
+        val p = box.layoutParams as WindowManager.LayoutParams
+        val side = if (p.gravity and Gravity.RIGHT == Gravity.RIGHT) Gravity.LEFT else Gravity.RIGHT
+        p.gravity = Gravity.CENTER_VERTICAL or side
+        wm.updateViewLayout(box, p)
     }
 
     fun setStatus(text: String) { status?.text = text }

@@ -37,7 +37,8 @@ class BotEngineTest {
             }
             return true
         }
-        override fun back() {}
+        var backs = 0
+        override fun back() { backs++ }
         override suspend fun pause(ms: Long) { clock.time += ms }
         override suspend fun energySleep(ms: Long) { slept += ms; clock.time += ms }
 
@@ -118,6 +119,24 @@ class BotEngineTest {
         var steps = 0
         while (halt == null && steps++ < 5) halt = e.step()
         assertEquals(Halt.BoardFull, halt)
+    }
+
+    @Test fun neverSendsBackWhileTheBoardIsVisible() = runBlocking {
+        device.items = mapOf(0 to 0, 1 to 1)
+        val e = engine(AnchorKind.ORDER_READY)
+        // An order badge that never clears: the screen stays identical after every tap.
+        var halt: Halt? = null
+        var steps = 0
+        while (halt == null && steps++ < 15) halt = e.step()
+        assertEquals(Anomaly.STUCK_SCREEN, (halt as Halt.Anomalous).anomaly)
+        assertEquals(0, device.backs)
+    }
+
+    @Test fun stoppedEngineStaysStopped() = runBlocking {
+        val e = engine()
+        e.stop()
+        assertNull(e.step())
+        assertEquals(BotState.IDLE, e.fsm.state)
     }
 
     @Test fun configRoundTrips() {

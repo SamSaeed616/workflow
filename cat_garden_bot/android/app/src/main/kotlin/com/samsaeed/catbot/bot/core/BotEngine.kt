@@ -57,8 +57,15 @@ class BotEngine(
     private var generatorIndex = 0
     private var lastCats = clock.now()
 
+    @Volatile private var resetRequested = false
+    private var inRooms = false
+
+    /** Forget timers and half-finished actions, e.g. after the user paused. Safe from any thread. */
+    fun requestReset() { resetRequested = true }
+
     fun start() {
         pending = null; acted = false; emptiesBeforeSpawn = null; spawnFails = 0
+        inRooms = false; resetRequested = false
         watchdog.reset()
         fsm.move(BotState.IDLE)
         fsm.move(BotState.SCANNING, "start")
@@ -72,7 +79,12 @@ class BotEngine(
 
     /** One scan and at most one action (the cat round is several taps). */
     suspend fun step(): Halt? {
-        if (!fsm.move(BotState.SCANNING, "")) return null
+        if (!fsm.rescan()) return null
+        if (resetRequested) {
+            resetRequested = false
+            pending = null; acted = false; emptiesBeforeSpawn = null
+            watchdog.reset()
+        }
         registry.threshold = config.similarity
 
         val pkg = device.foregroundPackage()
@@ -92,13 +104,16 @@ class BotEngine(
             return anomaly(Anomaly.ERROR_SCREEN, "matched a saved error popup")
         }
 
+        val boardVisible = config.of(AnchorKind.BOARD_MARKER).any { it.matches(frame) }
+
         if (acted) {
             acted = false
             when (watchdog.afterAction(ScreenPrint.of(frame))) {
                 StuckVerdict.STUCK -> return anomaly(Anomaly.STUCK_SCREEN, "screen unchanged after repeated actions")
                 StuckVerdict.TRY_DISMISS -> if (config.allowPopupClose) {
                     log("watchdog", "screen looks stuck, trying one dismiss/back")
-                    if (!closePopup(frame)) {
+                    // Back on the board itself could open an exit dialog or leave the game.
+                    if (!closePopup(frame) && !boardVisible) {
                         fsm.move(BotState.CLOSING_POPUP, "back")
                         if (waitForSlot()) { device.back(); limiter.record(); acted = true }
                     }
@@ -110,8 +125,15 @@ class BotEngine(
 
         if (config.allowPopupClose && closePopup(frame)) return null
 
-        val markers = config.of(AnchorKind.BOARD_MARKER)
-        val boardVisible = markers.any { it.matches(frame) }
+        // A cat round that could not get back keeps trying.
+        if (boardVisible) inRooms = false
+        else if (inRooms) {
+            config.of(AnchorKind.NAV_BOARD).firstOrNull { it.matches(frame) }?.let {
+                fsm.move(BotState.COLLECTING_CATS, "return to board")
+                tap(it.at)
+                return null
+            }
+        }
         if (watchdog.offBoard(!boardVisible)) {
             return anomaly(Anomaly.OFF_BOARD, "merge board not recognised for over 90 s")
         }
@@ -212,6 +234,7 @@ class BotEngine(
         fsm.move(BotState.COLLECTING_CATS, "cat round")
         lastCats = clock.now()
         if (!tap(open.at)) return true
+        inRooms = true
         device.pause(2000)
         val rooms = device.capture() ?: return true
         // Only tap cats once the rooms screen is positively recognised.
